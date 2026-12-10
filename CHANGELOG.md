@@ -1,5 +1,8 @@
 # Changelog
 
+## [1.8.2] - 2026-12-10
+- Fixed the "Keep Supabase Awake" workflow failing since Dec 6. Its `keepalive` job pushed an empty commit to `main` once the repo had been quiet for 50 days, which `main`'s pull-request-only rule now rejects. It now re-enables the workflow through GitHub's API instead, which resets GitHub's 60-day timer for turning off scheduled workflows, in [`supabase-keepalive.yml`](.github/workflows/supabase-keepalive.yml). The Supabase ping itself had kept working.
+
 ## [1.8.1] - 2026-10-17
 - Fixed a `u.scrollBy is not a function` error reported to Sentry from a headless scraper that pretends to be Chrome but leaves out `scrollBy()`. The Instagram section's autoplay and arrow buttons in [`FeedCarousel`](src/components/InstagramFeed.tsx) now skip scrolling where it's missing. Real browsers all have it, so nothing changes for visitors.
 
