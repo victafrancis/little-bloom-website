@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.8.3] - 2026-12-21
+- Fixed the `Canvas exceeds max size` and `Canvas is already in error state` errors reported to Sentry (about 500 from one Firefox visitor on Dec 20). Firefox refused to create the drawing surface for the butterflies and footer flowers, and the animations kept resizing and drawing on it, throwing up to 10 times a second. They now size their canvases through [`fitCanvas()`](src/lib/fitCanvas.ts), which skips an empty box, caps the canvas at 4096 pixels a side and reports a canvas the browser won't create, and [`ButterfliesAnimation`](src/components/ButterfliesAnimation.tsx) and [`FooterFlowers`](src/components/FooterFlowers.tsx) then just leave it blank until the next resize. In browsers where the canvas works, nothing changes.
+- A refused canvas during the first draw no longer takes the whole page down: the old code threw inside React's effect, which blanked the site.
+
 ## [1.8.2] - 2026-12-10
 - Fixed the "Keep Supabase Awake" workflow failing since Dec 6. Its `keepalive` job pushed an empty commit to `main` once the repo had been quiet for 50 days, which `main`'s pull-request-only rule now rejects. It now re-enables the workflow through GitHub's API instead, which resets GitHub's 60-day timer for turning off scheduled workflows, in [`supabase-keepalive.yml`](.github/workflows/supabase-keepalive.yml). The Supabase ping itself had kept working.
 
