@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { fitCanvas } from '../lib/fitCanvas';
 
 type Butterfly = {
   // Fractions of canvas size the flight path is centered on / spans
@@ -94,18 +95,20 @@ export function ButterfliesAnimation({
     let rafId = 0;
     let running = false;
     let inView = true;
+    let hasCanvas = false;
     let lastTime = 0;
     // Accumulated animation time: only advances while frames actually render
     let animTime = 0;
 
     const resize = () => {
-      const rect = canvas.getBoundingClientRect();
-      width = rect.width;
-      height = rect.height;
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (reducedMotion) drawStatic();
+      const size = fitCanvas(canvas, ctx, dpr);
+      hasCanvas = size !== null;
+      if (size) {
+        width = size.width;
+        height = size.height;
+        if (reducedMotion) drawStatic();
+      }
+      updateRunning();
     };
 
     const pathPoint = (b: Butterfly, t: number) => {
@@ -154,8 +157,15 @@ export function ButterfliesAnimation({
       lastTime = now;
       animTime += dt;
 
-      ctx.clearRect(0, 0, width, height);
-      for (const b of butterflies) drawButterfly(b, animTime);
+      try {
+        ctx.clearRect(0, 0, width, height);
+        for (const b of butterflies) drawButterfly(b, animTime);
+      } catch {
+        // The browser dropped the canvas: stop until the next resize gives it a working one
+        hasCanvas = false;
+        running = false;
+        return;
+      }
       rafId = requestAnimationFrame(frame);
     };
 
@@ -172,6 +182,7 @@ export function ButterfliesAnimation({
           ctx.restore();
         }
       };
+      if (!hasCanvas) return;
       if (sprite.complete && sprite.naturalWidth > 0) draw();
       else sprite.addEventListener('load', draw, { once: true });
     };
@@ -179,6 +190,7 @@ export function ButterfliesAnimation({
     const updateRunning = () => {
       const shouldRun =
         !reducedMotion &&
+        hasCanvas &&
         inView &&
         document.visibilityState === 'visible' &&
         sprite.complete &&

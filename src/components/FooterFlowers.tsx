@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { fitCanvas } from '../lib/fitCanvas';
 
 // Flower-head landing spots for the bee, as fractions of the artwork
 // (public/assets/flowers.png, 1375x474)
@@ -45,6 +46,7 @@ export function FooterFlowers({ className = '' }: { className?: string }) {
     let rafId = 0;
     let running = false;
     let inView = true;
+    let hasCanvas = false;
     let lastTime = 0;
     let animTime = 0;
 
@@ -61,13 +63,14 @@ export function FooterFlowers({ className = '' }: { className?: string }) {
     };
 
     const resize = () => {
-      const rect = canvas.getBoundingClientRect();
-      width = rect.width;
-      height = rect.height;
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (reducedMotion) drawStatic();
+      const size = fitCanvas(canvas, ctx, dpr);
+      hasCanvas = size !== null;
+      if (size) {
+        width = size.width;
+        height = size.height;
+        if (reducedMotion) drawStatic();
+      }
+      updateRunning();
     };
 
     // Horizontal wind displacement at the TOP of the canvas for a given x.
@@ -224,9 +227,16 @@ export function FooterFlowers({ className = '' }: { className?: string }) {
       lastTime = now;
       animTime += dt;
 
-      ctx.clearRect(0, 0, width, height);
-      drawFlowers(animTime);
-      updateBee(dt, animTime);
+      try {
+        ctx.clearRect(0, 0, width, height);
+        drawFlowers(animTime);
+        updateBee(dt, animTime);
+      } catch {
+        // The browser dropped the canvas: stop until the next resize gives it a working one
+        hasCanvas = false;
+        running = false;
+        return;
+      }
       rafId = requestAnimationFrame(frame);
     };
 
@@ -235,13 +245,14 @@ export function FooterFlowers({ className = '' }: { className?: string }) {
         ctx.clearRect(0, 0, width, height);
         ctx.drawImage(art, 0, 0, width, height);
       };
+      if (!hasCanvas) return;
       if (art.complete && art.naturalWidth > 0) draw();
       else art.addEventListener('load', draw, { once: true });
     };
 
     const updateRunning = () => {
       const shouldRun =
-        !reducedMotion && inView && document.visibilityState === 'visible' && art.complete && art.naturalWidth > 0;
+        !reducedMotion && hasCanvas && inView && document.visibilityState === 'visible' && art.complete && art.naturalWidth > 0;
       if (shouldRun && !running) {
         running = true;
         lastTime = 0;
