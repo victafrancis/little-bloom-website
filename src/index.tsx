@@ -4,6 +4,7 @@ import SpeedInsights from '@vercel/speed-insights'
 import './index.css'
 import { render } from 'react-dom'
 import { App } from './App'
+import { createErrorCap } from './lib/errorCap'
 
 const CHUNK_RELOAD_KEY = 'lb:chunk-reload-attempted'
 
@@ -107,6 +108,7 @@ Sentry.init({
     Sentry.consoleLoggingIntegration({ levels: ['log', 'warn', 'error'] }),
   ],
   enableLogs: true,
+  beforeSend: createErrorCap(),
   // Extension errors reach our global handlers but are not our code.
   ignoreErrors: [
     /Invalid call to runtime\.sendMessage/,
