@@ -1,5 +1,8 @@
 # Changelog
 
+## [1.8.4] - 2026-12-22
+- Capped how many errors one page load can send to Sentry, so a single broken browser can't use up the monthly quota like the 500 canvas errors on Dec 20. The same error is sent at most 3 times and all errors together at most 20 times, through [`createErrorCap()`](src/lib/errorCap.ts) in Sentry's `beforeSend`. The first occurrence is always sent unless the page has already hit the total, and every visitor and page load counts separately, so new problems still show up. Event counts in Sentry can now be lower than the real number.
+
 ## [1.8.3] - 2026-12-21
 - Fixed the `Canvas exceeds max size` and `Canvas is already in error state` errors reported to Sentry (about 500 from one Firefox visitor on Dec 20). Firefox refused to create the drawing surface for the butterflies and footer flowers, and the animations kept resizing and drawing on it, throwing up to 10 times a second. They now size their canvases through [`fitCanvas()`](src/lib/fitCanvas.ts), which skips an empty box, caps the canvas at 4096 pixels a side and reports a canvas the browser won't create, and [`ButterfliesAnimation`](src/components/ButterfliesAnimation.tsx) and [`FooterFlowers`](src/components/FooterFlowers.tsx) then just leave it blank until the next resize. In browsers where the canvas works, nothing changes.
 - A refused canvas during the first draw no longer takes the whole page down: the old code threw inside React's effect, which blanked the site.
