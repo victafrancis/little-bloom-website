@@ -8,6 +8,8 @@ Sentry.init({
   tracesSampleRate: 1.0,
   // eslint-disable-next-line no-undef
   environment: process.env.VERCEL_ENV || 'development',
+  // By default Sentry attaches the request body, which holds the visitor's name, email and message
+  integrations: [Sentry.requestDataIntegration({ include: { data: false, cookies: false } })],
 });
 
 // Environment-aware API key handling
@@ -27,7 +29,22 @@ const getApiKey = () => {
   return apiKey;
 };
 
-const resend = new Resend(getApiKey());
+// Resend returns a failed send instead of throwing it
+const sendEmail = async (resend, emailType, payload) => {
+  const { error } = await resend.emails.send(payload);
+  if (error) {
+    // Resend's own message can quote the visitor's address, so only its error code is kept
+    throw new Error(`Resend rejected the ${emailType} email: ${error.name} (status ${error.statusCode ?? 'unknown'})`);
+  }
+};
+
+const reportError = async (error, errorType) => {
+  Sentry.captureException(error, {
+    tags: { operation: 'contact_form_submission', form_type: 'contact', error_type: errorType },
+  });
+  // Serverless functions can freeze right after responding, so send the event first
+  await Sentry.flush(2000);
+};
 
 console.log('[api/send-email] module init diagnostics', {
   hasWithSentryApiHandler: typeof Sentry.withSentryApiHandler,
@@ -41,16 +58,8 @@ const contactFormHandler = async (req, res) => {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  let name, email, message;
-
   try {
-    ({ name, email, message } = req.body);
-
-    // Set user context for Sentry (sanitized - no sensitive data)
-    Sentry.setUser({
-      email: email, // We'll sanitize this if needed
-      username: name,
-    });
+    const { name, email, message } = req.body;
 
     // Set tags for better error categorization
     Sentry.setTag('operation', 'contact_form_submission');
@@ -106,8 +115,10 @@ const contactFormHandler = async (req, res) => {
       </div>
     `;
 
+    const resend = new Resend(getApiKey());
+
     // Send email to our business email
-    const businessEmail = await resend.emails.send({
+    await sendEmail(resend, 'business', {
       from: 'Contact Form Submission <forms@littlebloomphotography.com>',
       to: ['hello@littlebloomphotography.com'],
       reply_to: `${name} <${email}>`,
@@ -116,30 +127,24 @@ const contactFormHandler = async (req, res) => {
       html: businessEmailHtml,
     });
 
-    // Send confirmation email to user
-    const userEmail = await resend.emails.send({
-      from: 'Little Bloom Photography <hello@littlebloomphotography.com>',
-      to: [email],
-      subject: 'Thank you for contacting Little Bloom Photography',
-      html: userEmailHtml,
-    });
+    // The enquiry has arrived by now, so a failed confirmation is reported but isn't an error for the visitor
+    try {
+      await sendEmail(resend, 'confirmation', {
+        from: 'Little Bloom Photography <hello@littlebloomphotography.com>',
+        to: [email],
+        subject: 'Thank you for contacting Little Bloom Photography',
+        html: userEmailHtml,
+      });
+    } catch (error) {
+      console.error('Error sending confirmation email:', error);
+      await reportError(error, 'confirmation_email_failure');
+    }
 
-    // Log successful email sending (server-side only, for monitoring)
-    console.log('Contact form email sent successfully to:', email);
-
-    res.status(200).json({ success: true, message: 'Emails sent successfully' });
+    res.status(200).json({ success: true, message: 'Enquiry sent successfully' });
   } catch (error) {
-    // Enhanced error logging with context
-    Sentry.withScope((scope) => {
-      scope.setTag('error_type', 'email_sending_failure');
-      // Safely add user context if available
-      if (typeof email === 'string') scope.setExtra('user_email', email);
-      if (typeof name === 'string') scope.setExtra('user_name', name);
-      Sentry.captureException(error);
-    });
-
     console.error('Error sending email:', error);
-    res.status(500).json({ error: 'Failed to send email', details: error.message });
+    await reportError(error, 'email_sending_failure');
+    res.status(500).json({ error: 'Failed to send email' });
   }
 };
 

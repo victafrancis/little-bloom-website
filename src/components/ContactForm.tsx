@@ -1,5 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import * as Sentry from '@sentry/react';
 import { Button } from './Button';
+
+const SEND_ERROR_MESSAGE = 'Sorry, there was an error sending your message. The dev has just been notified of this issue. In the meantime, please contact us directly at hello@littlebloomphotography.com or via Instagram: https://www.instagram.com/littlebloom.photos';
 
 export function ContactForm() {
   const [formData, setFormData] = useState({
@@ -10,6 +13,13 @@ export function ContactForm() {
   const [submitted, setSubmitted] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+
+  // The error sits above the form, off screen for someone who just pressed Send on a phone
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ block: 'center' });
+  }, [error]);
+
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
     setFormData(prev => ({
@@ -29,6 +39,7 @@ export function ContactForm() {
 
     setIsLoading(true);
     setError(null);
+    let isReportedByApi = false;
 
     try {
       // Send form data to our API route
@@ -47,7 +58,7 @@ export function ContactForm() {
       });
 
       const responseText = await response.text();
-      let result: { error?: string; message?: string } = {};
+      let result: { success?: boolean; error?: string } = {};
 
       try {
         result = responseText ? JSON.parse(responseText) : {};
@@ -56,20 +67,21 @@ export function ContactForm() {
           parseError,
           responseTextPreview: responseText.slice(0, 200),
         });
-
-        if (!response.ok) {
-          throw new Error(responseText || 'Failed to send email');
-        }
       }
 
-      if (!response.ok) {
-        throw new Error(result.error || 'Failed to send email');
+      if (!response.ok || !result.success) {
+        isReportedByApi = Boolean(result.error);
+        throw new Error(`Contact form request failed with status ${response.status}`);
       }
 
       setSubmitted(true);
     } catch (err) {
       console.error('Error sending email:', err);
-      setError(err instanceof Error ? err.message : 'Sorry, there was an error sending your message. The dev has just been notified of this issue. In the meantime, please contact us directly at hello@littlebloomphotography.com or via Instagram: https://www.instagram.com/littlebloom.photos');
+      // The API reports its own failures; this covers a crashed function or a dropped connection
+      if (!isReportedByApi) {
+        Sentry.captureException(err, { tags: { operation: 'contact_form_submission' } });
+      }
+      setError(SEND_ERROR_MESSAGE);
     } finally {
       setIsLoading(false);
     }
@@ -85,7 +97,11 @@ export function ContactForm() {
   }
   return <form onSubmit={handleSubmit} className="space-y-6">
       {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
+        <div
+          ref={errorRef}
+          role="alert"
+          className="break-words bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg"
+        >
           {error}
         </div>
       )}
