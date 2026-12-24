@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.8.5] - 2026-12-24
+- Fixed the contact form telling visitors their message was sent when Resend had rejected it. Resend returns a failed send instead of throwing it, and [`send-email`](api/send-email.js) never checked. A failed enquiry email now reaches the visitor as an error and is reported to Sentry.
+- Every failure in [`ContactForm`](src/components/ContactForm.tsx) now shows the message with the email address and Instagram link, which used to be replaced by "Failed to send email". Failures the API can't report itself, like a dropped connection, are reported to Sentry from the browser. On phones, the page now scrolls to the message and the Instagram address no longer runs off its edge.
+- If only the visitor's confirmation email fails, the visitor still sees the thank-you message, because the enquiry has arrived. The failure is reported to Sentry.
+- Sentry no longer receives the visitor's name, email or message from the contact form. Besides the fields we set ourselves, Sentry's Node SDK was attaching the whole request body.
+
 ## [1.8.4] - 2026-12-22
 - Capped how many errors one page load can send to Sentry, so a single broken browser can't use up the monthly quota like the 500 canvas errors on Dec 20. The same error is sent at most 3 times and all errors together at most 20 times, through [`createErrorCap()`](src/lib/errorCap.ts) in Sentry's `beforeSend`. The first occurrence is always sent unless the page has already hit the total, and every visitor and page load counts separately, so new problems still show up. Event counts in Sentry can now be lower than the real number.
 
